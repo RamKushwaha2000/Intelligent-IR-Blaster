@@ -3,8 +3,8 @@
 #include <driver/i2s.h>
 #include <math.h>
 
-// One static buffer: 44-byte WAV header + 16-bit PCM. 96 KB for 3 s @ 16 kHz.
-static uint8_t wavBuf[WAV_HEADER_SIZE + AUDIO_MAX_SAMPLES * 2];
+// Heap-allocated WAV buffer: 44-byte header + 16-bit PCM (96 KB for 3 s @ 16 kHz).
+static uint8_t* wavBuf = nullptr;
 
 const uint8_t* audioWav() { return wavBuf; }
 
@@ -21,6 +21,11 @@ static void writeHeader(uint32_t dataBytes) {
 }
 
 size_t audioRecord(void (*levelCb)(uint8_t)) {
+  if (!wavBuf) {
+    wavBuf = (uint8_t*)malloc(WAV_HEADER_SIZE + AUDIO_MAX_SAMPLES * 2);
+    if (!wavBuf) { Serial.println("[AUD] heap alloc failed"); return 0; }
+  }
+
   i2s_config_t c = {};
   c.mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_RX);
   c.sample_rate = AUDIO_SAMPLE_RATE;
