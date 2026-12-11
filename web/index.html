@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kushbotics IR Remote Setup</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --fg:#14181f; --mut:#5d6675; --acc:#0b6bcb; --ok:#127a3d; --bad:#b3261e; --bd:#d9dde3; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#12151a; --card:#1b2028; --fg:#e8ecf2; --mut:#9aa4b2; --acc:#5aa9ff; --ok:#4cc27f; --bad:#ff7b72; --bd:#2c333d; } }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--fg); font:16px/1.45 system-ui, sans-serif; }
+  main { max-width:520px; margin:0 auto; }
+  .card { background:var(--card); border:1px solid var(--bd); border-radius:12px; padding:16px; margin-bottom:14px; }
+  h1 { font-size:1.3rem; margin:0 0 4px; } h2 { font-size:1rem; margin:0 0 10px; }
+  p, small { color:var(--mut); margin:4px 0 0; }
+  label { display:block; margin:12px 0 4px; font-weight:600; font-size:.9rem; }
+  input, select, button { width:100%; padding:10px; font:inherit; border-radius:8px; border:1px solid var(--bd); background:var(--bg); color:var(--fg); }
+  button { background:var(--acc); color:#fff; border:0; font-weight:600; cursor:pointer; margin-top:12px; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  button.sec { background:transparent; color:var(--acc); border:1px solid var(--acc); }
+  #log { font:13px/1.5 ui-monospace, monospace; white-space:pre-wrap; max-height:180px; overflow:auto; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+</style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <h1>Kushbotics IR Remote Setup</h1>
+    <p>Power the remote on (or hold BOOT for 3 s), then connect over Bluetooth. Needs Chrome/Edge on Android, Windows, macOS, Linux or ChromeOS. On iPhone use the Bluefy browser.</p>
+    <button id="connect">1. Connect to remote</button>
+    <small id="dev">Not connected</small>
+  </div>
+
+  <div class="card">
+    <h2>2. Wi-Fi and Gemini</h2>
+    <label for="ssid">Wi-Fi name (2.4 GHz)</label>
+    <input id="ssid" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32">
+    <label for="pass">Wi-Fi password</label>
+    <input id="pass" type="password" autocomplete="off" maxlength="63">
+    <label for="key">Gemini API key</label>
+    <input id="key" type="password" autocomplete="off" placeholder="AIza..." maxlength="128">
+    <small>Get a key at aistudio.google.com. It is sent only to your device over Bluetooth.</small>
+  </div>
+
+  <div class="card">
+    <h2>3. Appliances</h2>
+    <label for="ac">AC protocol</label>
+    <select id="ac">
+      <option>VOLTAS</option><option>COOLIX</option><option>TCL112AC</option><option>MIDEA</option>
+      <option>GREE</option><option>DAIKIN</option><option>HITACHI_AC</option><option>PANASONIC_AC</option>
+      <option>MITSUBISHI_AC</option><option>SAMSUNG_AC</option><option>LG2</option><option>HAIER_AC</option>
+    </select>
+    <small>Not sure? Pick any, then say “scan AC” to the remote to auto-detect.</small>
+    <label for="tv">TV brand</label>
+    <select id="tv"><option>SAMSUNG</option><option>LG</option><option>SONY</option></select>
+    <label for="stb">Set-top box profile</label>
+    <select id="stb"><option value="">None</option><option>CUSTOM_NEC</option></select>
+    <label for="lang">Speech language hint</label>
+    <select id="lang"><option>hinglish</option><option>english</option><option>hindi</option></select>
+    <button id="save" disabled>4. Save to remote</button>
+  </div>
+
+  <div class="card"><h2>Log</h2><div id="log"></div></div>
+</main>
+
+<script>
+const U = s => `7a1e000${s}-4b55-4c48-8d10-6b7573686f74`;
+const SVC = U(1);
+let ch = {}, dev = null;
+const $ = id => document.getElementById(id);
+const log = (m, c) => { const d = document.createElement('div'); if (c) d.className = c; d.textContent = m; $('log').appendChild(d); $('log').scrollTop = 1e9; };
+const enc = new TextEncoder(), dec = new TextDecoder();
+
+async function put(c, str) {
+  const d = enc.encode(str);
+  if (c.writeValueWithResponse) await c.writeValueWithResponse(d); else await c.writeValue(d);
+}
+
+function onStatus(e) {
+  const s = dec.decode(e.target.value);
+  if (s === 'CONNECTING') log('Remote is testing Wi-Fi...');
+  else if (s === 'OK') { log('Saved. Wi-Fi works. The remote is rebooting.', 'ok'); $('save').disabled = true; }
+  else if (s === 'FAIL:WIFI') { log('Wi-Fi connection failed. Check name/password (2.4 GHz only) and save again.', 'bad'); $('save').disabled = false; }
+  else if (s === 'FAIL:EMPTY') { log('Wi-Fi name and API key are required.', 'bad'); $('save').disabled = false; }
+  else log('Status: ' + s);
+}
+
+$('connect').onclick = async () => {
+  if (!navigator.bluetooth) { log('Web Bluetooth is not available in this browser (use Chrome/Edge, and open this page via https:// or http://localhost).', 'bad'); return; }
+  try {
+    dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }, { namePrefix: 'Kush-IR-' }], optionalServices: [SVC] });
+    dev.addEventListener('gattserverdisconnected', () => { log('Bluetooth disconnected.'); $('save').disabled = true; $('dev').textContent = 'Not connected'; });
+    log('Connecting to ' + dev.name + '...');
+    const srv = await dev.gatt.connect();
+    const svc = await srv.getPrimaryService(SVC);
+    for (const [k, n] of Object.entries({ ssid: 2, pass: 3, key: 4, prefs: 5, cmd: 6, status: 7 })) ch[k] = await svc.getCharacteristic(U(n));
+    await ch.status.startNotifications();
+    ch.status.addEventListener('characteristicvaluechanged', onStatus);
+    $('dev').textContent = 'Connected: ' + dev.name;
+    $('save').disabled = false;
+    log('Connected.', 'ok');
+  } catch (e) { log('Connect failed: ' + e.message, 'bad'); }
+};
+
+$('save').onclick = async () => {
+  const ssid = $('ssid').value.trim(), key = $('key').value.trim();
+  if (!ssid || !key) { log('Enter the Wi-Fi name and your Gemini API key.', 'bad'); return; }
+  $('save').disabled = true;
+  try {
+    await put(ch.ssid, ssid);
+    await put(ch.pass, $('pass').value);
+    await put(ch.key, key);
+    await put(ch.prefs, JSON.stringify({ ac: $('ac').value, tv: $('tv').value, stb: $('stb').value, lang: $('lang').value }));
+    await put(ch.cmd, 'SAVE');
+    log('Sent. Waiting for the remote...');
+  } catch (e) { log('Write failed: ' + e.message, 'bad'); $('save').disabled = false; }
+};
+</script>
+</body>
+</html>
