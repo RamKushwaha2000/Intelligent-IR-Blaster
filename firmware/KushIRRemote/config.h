@@ -34,9 +34,9 @@
 #define GEMINI_B64_CHUNK_RAW   3072    // multiple of 3 -> 4096 base64 chars per TLS write
 // Tried in order. Fails over on 400/404/429/5xx. Check ai.google.dev for current model names.
 static const char* const GEMINI_MODELS[] = {
-  "gemini-2.5-flash",
-  "gemini-2.5-flash-lite",
-  "gemini-flash-latest"
+  "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-4-hydrogen"
 };
 #define GEMINI_MODEL_COUNT (sizeof(GEMINI_MODELS) / sizeof(GEMINI_MODELS[0]))
 
